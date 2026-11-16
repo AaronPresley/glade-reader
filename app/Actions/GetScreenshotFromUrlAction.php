@@ -14,6 +14,12 @@ class GetScreenshotFromUrlAction
 
     private const VIEWPORT_HEIGHT = 1000;
 
+    // Chrome cannot encode a JPEG taller than 65,535 px, so very long pages (85k+ px at this
+    // width) failed outright. The screenshot only helps the article prompt tell content from page
+    // clutter near the top, and that prompt already handles content below the screenshot, so we
+    // capture at most this many pixels from the top instead of failing the whole source.
+    private const MAX_SCREENSHOT_HEIGHT = 32000;
+
     private const POLL_INTERVAL_SECONDS = 2;
 
     private const MAX_WAIT_SECONDS = 300;
@@ -107,16 +113,26 @@ async function pageFunction(context) {
     log.info(`URL: ${request.url} TITLE: ${title}`);
 
     await page.setViewport({
-        width: %d,
-        height: %d,
+        width: %1$d,
+        height: %2$d,
         deviceScaleFactor: 1
     });
     await new Promise((resolve) => setTimeout(resolve, 500));
 
+    const pageHeight = await page.evaluate(() => Math.max(
+        document.documentElement.scrollHeight,
+        document.body ? document.body.scrollHeight : 0
+    ));
     const screenshot = await page.screenshot({
         type: 'jpeg',
         quality: 85,
-        fullPage: true
+        captureBeyondViewport: true,
+        clip: {
+            x: 0,
+            y: 0,
+            width: %1$d,
+            height: Math.min(pageHeight, %3$d)
+        }
     });
     const screenshotKey = 'screenshot.jpg';
     await context.setValue(screenshotKey, Buffer.from(screenshot), { contentType: 'image/jpeg' });
@@ -127,7 +143,7 @@ async function pageFunction(context) {
         screenshotKey
     };
 }
-JS, self::VIEWPORT_WIDTH, self::VIEWPORT_HEIGHT),
+JS, self::VIEWPORT_WIDTH, self::VIEWPORT_HEIGHT, self::MAX_SCREENSHOT_HEIGHT),
                 'proxyConfiguration' => [
                     'useApifyProxy' => true,
                     'apifyProxyGroups' => [
