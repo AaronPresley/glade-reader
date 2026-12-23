@@ -14,11 +14,15 @@ for package in "${packages[@]}"; do
     fi
 done
 if ((${#missing[@]})); then
-    if [[ ! -f /etc/apt/sources.list.d/php-sury.list ]]; then
+    # Sury builds PHP against each Debian release's libraries, so the source must
+    # match the orb's release (orbs moved from bookworm to trixie). Rewrite a stale entry.
+    sury_source="deb [signed-by=/usr/share/keyrings/php-sury.gpg] https://packages.sury.org/php/ $(. /etc/os-release && echo "$VERSION_CODENAME") main"
+    if [[ ! -f /usr/share/keyrings/php-sury.gpg ]]; then
         curl -fsSL --retry 3 https://packages.sury.org/php/apt.gpg \
             | sudo tee /usr/share/keyrings/php-sury.gpg >/dev/null
-        echo 'deb [signed-by=/usr/share/keyrings/php-sury.gpg] https://packages.sury.org/php/ bookworm main' \
-            | sudo tee /etc/apt/sources.list.d/php-sury.list >/dev/null
+    fi
+    if [[ "$(cat /etc/apt/sources.list.d/php-sury.list 2>/dev/null)" != "$sury_source" ]]; then
+        echo "$sury_source" | sudo tee /etc/apt/sources.list.d/php-sury.list >/dev/null
     fi
     sudo apt-get update -qq
     sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${missing[@]}"
